@@ -22,6 +22,7 @@ from .core.cable_store import (
     resolve_state_dir,
 )
 from .flame_grade_norm.service import FlameGradeNormService
+from .procurement_receipt.service import ProcurementReceiptService
 from .sheath_block_gate.contracts import CandidateSafetyProfile
 from .sheath_block_gate.service import SheathBlockGateService
 
@@ -66,9 +67,10 @@ class CableQueryPipeline:
         *,
         state_dir: Path | str | None = None,
         config_path: Path | str | None = None,
+        config: dict[str, Any] | None = None,
         catalog_path: Path | str | None = None,
     ) -> None:
-        self.config = load_defaults_config(config_path)
+        self.config = config if config is not None else load_defaults_config(config_path)
         self.state_dir = resolve_state_dir(state_dir)
         self.catalog = load_catalog_skus(catalog_path)
 
@@ -90,6 +92,16 @@ class CableQueryPipeline:
             config=self.config,
         )
         self.deploy.bootstrap_default_edition(DEFAULT_SYNONYM_RULES)
+
+        # M8 procurement receipt intake: candidate triage + idempotent receipts.
+        self.procurement = ProcurementReceiptService(
+            state_dir=self.state_dir,
+            pipeline=self,
+            config=self.config,
+        )
+        # Vocabulary aliases for callers that prefer the receipt/intake name.
+        self.procurement_receipt = self.procurement
+        self.receipt_service = self.procurement
 
     def _select_candidate_pool(
         self,
@@ -113,14 +125,25 @@ class CableQueryPipeline:
         required_ampacity_a: float = 0.0,
         candidates: Sequence[SkuCandidate] | None = None,
         query_id: str | None = None,
+        pool: Sequence[SkuCandidate] | None = None,
     ) -> dict[str, Any]:
-        """Run full M1->M2->M3->M4->M5->M7 query rewrite, downgrade gate, and ranking."""
+        """Run full M1->M2->M3->M4->M5->M7 query rewrite, downgrade gate, and ranking.
+
+        ``candidates`` is the catalog to geometrically pre-select from (the
+        historical entry point).  ``pool`` is an already-decided recognition
+        pool (e.g. the M8 procurement triage output); when provided it is used
+        verbatim and the geometric top-6 truncation is skipped so the triage
+        judgment cannot be silently overridden.
+        """
         qid = query_id or f"Q-{uuid.uuid4().hex[:8]}"
         lexed = self.lexer.lex(raw_query)
         flame = self.flame_norm.normalize(lexed)
         tree = self.syngraph.build_rewrite_tree(lexed, flame)
 
-        pool = self._select_candidate_pool(lexed.total_copper_area_mm2, candidates)
+        if pool is not None:
+            pool = list(pool)
+        else:
+            pool = self._select_candidate_pool(lexed.total_copper_area_mm2, candidates)
         safety_profiles = [
             CandidateSafetyProfile(
                 candidate_id=s.sku_id,
@@ -365,3 +388,125 @@ class CableQueryPipeline:
             "cases": outcomes,
             "lineage_verification": self.journal.verify_lineage().to_dict(),
         }
+
+    def run_procurement_demo(self) -> dict[str, Any]:
+        """Run the HV copper flame-retardant receipt scenario suite (M8).
+
+        Exercises: original rewrite-entry routing, LV/Al interception reasons,
+        near-wrong flood triage with large-section compliance recovery, late
+        cert-withdrawal enforcement, and idempotent retry receipt reuse.
+        """
+        root = locate_project_root()
+        suite_path = root / "sample_data" / "procurement_inquiries.json"
+        with suite_path.open("r", encoding="utf-8") as fh:
+            suite = json.load(fh)
+
+        catalog_path = root / "sample_data" / str(suite.get("catalog_file", "procurement_hv_catalog.json"))
+        catalog = load_catalog_skus(catalog_path)
+        withdrawals_path = root / "sample_data" / str(
+            suite.get("withdrawals_file", "cert_withdrawals.json")
+        )
+        with withdrawals_path.open("r", encoding="utf-8") as fh:
+            withdrawal_payload = json.load(fh)
+        self.procurement.register_withdrawals(withdrawal_payload.get("withdrawals", []))
+
+        as_of = str(suite.get("as_of") or "2026-12-07T08:00:00Z")
+        scenario_summaries: list[dict[str, Any]] = []
+        receipts_by_id: dict[str, dict[str, Any]] = {}
+        replay_check: dict[str, Any] = {}
+
+        for item in suite.get("inquiries", []):
+            receipt = self.procurement.submit(
+                inquiry_id=str(item["inquiry_id"]),
+                raw_query=str(item["raw_query"]),
+                required_ampacity_a=float(item.get("required_ampacity_a", 0.0)),
+                candidates=catalog,
+                as_of=as_of,
+            )
+            data = receipt.to_dict()
+            receipts_by_id[receipt.inquiry_id] = data
+            scenario_summaries.append(
+                {
+                    "inquiry_id": receipt.inquiry_id,
+                    "route": receipt.route,
+                    "status": receipt.status,
+                    "receipt_id": receipt.receipt_id,
+                    "selected_sku_id": receipt.selected_sku_id,
+                    "reused": receipt.reused,
+                    "recognition_candidate_ids": data["triage"].get(
+                        "recognition_candidate_ids", []
+                    ),
+                    "recognition_near_wrong_count": data["triage"].get(
+                        "recognition_near_wrong_count"
+                    ),
+                    "interception_only_count": data["triage"].get(
+                        "interception_only_count"
+                    ),
+                    "interception_codes": sorted(
+                        {item["reason_code"] for item in data["interceptions"]}
+                    ),
+                    "rewrite_trace_id": data["routing"].get("rewrite_trace_id"),
+                    "evidence_digest": receipt.evidence_digest,
+                }
+            )
+
+        replay_id = str(suite.get("replay_inquiry_id") or suite["inquiries"][0]["inquiry_id"])
+        replay_item = next(
+            item for item in suite["inquiries"] if str(item["inquiry_id"]) == replay_id
+        )
+        first = self.procurement.get_inquiry_receipt(replay_id)
+        issuance_before = self.procurement.issuance_count(inquiry_id=replay_id)
+        replay = self.procurement.submit(
+            inquiry_id=str(replay_item["inquiry_id"]),
+            raw_query=str(replay_item["raw_query"]),
+            required_ampacity_a=float(replay_item.get("required_ampacity_a", 0.0)),
+            candidates=catalog,
+            as_of=as_of,
+        )
+        issuance_after = self.procurement.issuance_count(inquiry_id=replay_id)
+        replay_check = {
+            "inquiry_id": replay_id,
+            "original_receipt_id": first.receipt_id,
+            "retry_receipt_id": replay.receipt_id,
+            "same_receipt": first.receipt_id == replay.receipt_id,
+            "reused_flag": replay.reused,
+            "issuance_records_before": issuance_before,
+            "issuance_records_after": issuance_after,
+            "no_new_issuance_record": issuance_before == issuance_after == 1,
+        }
+
+        return {
+            "mode": "procurement_demo",
+            "batch_id": suite.get("batch_id"),
+            "as_of": as_of,
+            "catalog_size": len(catalog),
+            "registered_withdrawals": len(self.procurement.list_withdrawals()),
+            "scenarios": scenario_summaries,
+            "replay_check": replay_check,
+            "total_receipts": len(self.procurement.list_receipts(limit=500)),
+            "total_issuance_records": self.procurement.issuance_count(),
+            "lineage_verification": self.journal.verify_lineage().to_dict(),
+        }
+
+    # -- M8 procurement receipt convenience delegations ---------------------
+
+    def submit_procurement_inquiry(self, inquiry: Any = None, **kwargs: Any) -> dict[str, Any]:
+        """Submit a procurement inquiry through the M8 receipt service.
+
+        Returns the receipt as a JSON-safe dict (the service also returns the
+        :class:`ProcurementReceipt` object via ``self.procurement.submit``).
+        """
+        receipt = self.procurement.submit(inquiry, **kwargs)
+        return receipt.to_dict()
+
+    # Short verb alias matching the CLI/HTTP vocabulary.
+    procure = submit_procurement_inquiry
+
+    def get_procurement_receipt(self, receipt_id: str) -> dict[str, Any]:
+        return self.procurement.get_receipt(receipt_id).to_dict()
+
+    def get_procurement_inquiry_receipt(self, inquiry_id: str) -> dict[str, Any]:
+        return self.procurement.get_inquiry_receipt(inquiry_id).to_dict()
+
+    def register_cert_withdrawals(self, records: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [w.to_dict() for w in self.procurement.register_withdrawals(records)]

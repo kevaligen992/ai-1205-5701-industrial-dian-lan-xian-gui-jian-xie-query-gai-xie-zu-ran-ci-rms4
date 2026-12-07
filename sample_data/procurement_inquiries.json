@@ -1,0 +1,67 @@
+{
+  "batch_id": "proc-hv-2026-12-07",
+  "as_of": "2026-12-07T08:00:00Z",
+  "catalog_file": "procurement_hv_catalog.json",
+  "withdrawals_file": "cert_withdrawals.json",
+  "replay_inquiry_id": "PINQ-HV-001",
+  "inquiries": [
+    {
+      "inquiry_id": "PINQ-HV-001",
+      "raw_query": "高压铜芯阻燃A级 低烟无卤 WDZA-YJV 8.7/15kV 3x240+1x120 电力电缆",
+      "required_ampacity_a": 420.0,
+      "expect": {
+        "route": "HV_CU_FLAME_REWRITE",
+        "selected_sku_id": "SKU-HV-WDZA-YJV-8.7-15-3X240+1X120",
+        "must_not_select": [
+          "SKU-LV-WDZA-YJY-0.6-1-3X240+1X120",
+          "SKU-AL-YJLV-8.7-15-3X240+1X120"
+        ]
+      }
+    },
+    {
+      "inquiry_id": "PINQ-HV-002-FLOOD",
+      "raw_query": "高压铜芯阻燃 A级 WDZA-YJV22 8.7/15kV 3x240+1x120 钢带铠装",
+      "required_ampacity_a": 430.0,
+      "expect": {
+        "route": "HV_CU_FLAME_REWRITE",
+        "selected_sku_id": "SKU-HV-WDZA-YJV22-8.7-15-3X240+1X120",
+        "max_recognition_near_wrong": 3,
+        "must_have_interception_code": [
+          "LOW_VOLTAGE_CABLE_EXCLUDED",
+          "ALUMINUM_CONDUCTOR_EXCLUDED",
+          "CERT_WITHDRAWN_ARMOR",
+          "NEAR_WRONG_SUBSTITUTE_INTERCEPTION_ONLY"
+        ]
+      }
+    },
+    {
+      "inquiry_id": "PINQ-HV-003-CERT",
+      "raw_query": "高压铜芯 低烟无卤耐火铠装 WDZAN-YJY23 8.7/15kV 3x185+1x95 消防供电",
+      "required_ampacity_a": 360.0,
+      "expect": {
+        "route": "HV_CU_FLAME_REWRITE",
+        "selected_sku_id": "SKU-HV-WDZAN-YJY23-26-35-3X185+1X95",
+        "must_not_select": [
+          "SKU-HV-WDZAN-YJY23-8.7-15-3X185+1X95",
+          "SKU-HV-WDZA-YJV22-8.7-15-3X185+1X95"
+        ],
+        "must_have_interception_code": [
+          "CERT_WITHDRAWN_HALOGEN_FREE",
+          "CERT_WITHDRAWN_ARMOR"
+        ]
+      }
+    },
+    {
+      "inquiry_id": "PINQ-LV-004",
+      "raw_query": "低压 铜芯阻燃 ZC-YJV 0.6/1kV 4x25+1x16 配电电缆",
+      "required_ampacity_a": 110.0,
+      "expect": {
+        "route": "LOW_VOLTAGE_INQUIRY_INTERCEPTED",
+        "status": "INTERCEPTED",
+        "must_have_interception_code": [
+          "LOW_VOLTAGE_INQUIRY_NOT_HIGH_VOLTAGE_ENTRY"
+        ]
+      }
+    }
+  ]
+}

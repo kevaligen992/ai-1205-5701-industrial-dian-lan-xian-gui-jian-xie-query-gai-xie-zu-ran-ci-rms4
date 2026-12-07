@@ -21,6 +21,7 @@
 | 载流量匹配排序器 (`ampacity_match_scorer`) | 校准载流量裕度、RRF 多路融合与在线 Softmax 排序 | `POST /api/v1/cable/ampacity/score` | `src/cable_gauge_query/ampacity_match_scorer/contracts.py` `src/cable_gauge_query/ampacity_match_scorer/ampacity_calibrator.py` `src/cable_gauge_query/ampacity_match_scorer/service.py` | `tests/test_ampacity_match_scorer.py` |
 | 词典换版账本 (`cable_dict_deploy`) | 以 WAL 乐观锁与半开区间校验发布/回滚词典并传播失效 | `POST /api/v1/cable/dict/deploy` | `src/cable_gauge_query/cable_dict_deploy/contracts.py` `src/cable_gauge_query/cable_dict_deploy/edition_ledger.py` `src/cable_gauge_query/cable_dict_deploy/service.py` | `tests/test_cable_dict_deploy.py` |
 | 追踪审计日志 (`cable_trace_journal`) | 写入防篡改哈希链记录并核验上下游缓存指纹一致性 | `POST /api/v1/cable/journal/verify` | `src/cable_gauge_query/cable_trace_journal/contracts.py` `src/cable_gauge_query/cable_trace_journal/journal_writer.py` `src/cable_gauge_query/cable_trace_journal/service.py` | `tests/test_cable_trace_journal.py` |
+| 采购回执与候选识别分诊 (`procurement_receipt`, M8) | 受理采购询单、判定路由（高压铜芯阻燃走原改写入口）、候选识别/拦截二分分诊、低压/铝芯硬拦截、无卤/铠装证明撤回生效拦截、证据指纹幂等回执 | `POST /api/v1/procurement/inquiries`、`GET /api/v1/procurement/receipts/{id}`、`POST/GET /api/v1/procurement/cert-withdrawals`；CLI `procure`/`receipt`/`cert-withdrawal`/`procurement-demo` | `src/cable_gauge_query/procurement_receipt/contracts.py` `src/cable_gauge_query/procurement_receipt/triage.py` `src/cable_gauge_query/procurement_receipt/store.py` `src/cable_gauge_query/procurement_receipt/service.py` | `tests/test_procurement_receipt.py` |
 
 ## 3. 边界条件与可靠性设计
 

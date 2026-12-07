@@ -11,6 +11,7 @@
 | M5 `ampacity_match_scorer` | `query_cores`, `required_ampacity_a`, `RewriteTree`, `GateEvaluationResult`, `candidates: Sequence[SkuCandidate]` | `AmpacityScoreResult`（`logsumexp`, `ranked_matches: tuple[ScoredSkuMatch]`） | `stable_logsumexp_and_probs` 对任意有限 Logits（含 `[-500, +500]`）无 `NaN/Inf` |
 | M6 `cable_dict_deploy` | `edition_id`, `expected_version: int`, `effective_from`, `effective_to`, `rules` | `DeployTransitionReceipt`（`action`, `edition`, `propagated_modules`, `journal_trace_id`） | WAL `BEGIN IMMEDIATE` 校验 `expected_version`，并检查半开区间 `[effective_from, effective_to)` 冲突 |
 | M7 `cable_trace_journal` | `trace_id`, `event_type`, `edition_id`, `config_hash`, `upstream_digest`, `summary` | `TraceRecord` / `LineageVerificationReport` | `entry_hash = SHA256(seq_no \| trace_id \| event_type \| cache_fingerprint \| prev_entry_hash \| summary_json)` |
+| M8 `procurement_receipt` | `ProcurementInquiry`（`inquiry_id`, `raw_query`, `required_ampacity_a`, `as_of`, `voltage_class?`, `conductor?`, `candidates`, `withdrawals`） | `ProcurementReceipt`（`receipt_id`, `evidence_digest`, `idempotency_key`, `route`, `status`, `selected_sku_id`, `classification`, `routing`, `triage`, `selection_result`, `interceptions`, `rewrite_result`, `reused`） | 高压铜芯阻燃路由 `HV_CU_FLAME_REWRITE` 且必须调用 `pipeline.rewrite_and_rank(pool=recognition_skus)`；低压（`Umax ≤ high_voltage_min_kv=1.0kV`）/铝芯候选 `role=interception_only` 并产出原因码；识别池总数 ≤ `recognition_quota=8`、近错代 ≤ `max_near_wrong_recognition=3`；撤回按 `[effective_from,effective_to)` 在 `as_of` 生效；幂等键命中返回原回执且 `receipt_issuances` 不新增 |
 
 ## 2. 核心数学公式与数值容限
 
@@ -43,3 +44,18 @@
 | `EDITION_WINDOW_OVERLAP` | 409 | M6 | 半开区间 `[effective_from, effective_to)` 与现行有效版本重叠 |
 | `OPTIMISTIC_LOCK_CONFLICT` | 409 | M6 | 提交的 `expected_version` 与 WAL 账本当前版本不一致 |
 | `CACHE_SIGNATURE_STALE` | 412 | M3 / M7 | 下游缓存指纹 `(code_version, edition_id, config_hash, upstream_digest)` 与当前生效配置不符 |
+| `LOW_VOLTAGE_CABLE_EXCLUDED` | 200 (回执拦截记录) | M8 | 候选额定电压 `Umax ≤ 1kV`（如 `0.6/1kV`、`450/750V`），低压线不得进入高压铜芯询单选型 |
+| `ALUMINUM_CONDUCTOR_EXCLUDED` | 200 (回执拦截记录) | M8 | 候选导体 `conductor=Al`（如 `YJLV`），铝芯线不得入选 |
+| `CERT_WITHDRAWN_HALOGEN_FREE` / `CERT_WITHDRAWN_ARMOR` | 200 (回执拦截记录) | M8 | 无卤/铠装证明撤回记录在 `as_of` 已生效，原型号不得凭旧证明入选，记录回指 `withdrawal_id` |
+| `NEAR_WRONG_SUBSTITUTE_INTERCEPTION_ONLY` | 200 (回执拦截记录) | M8 | 近似错代超出识别名额或为合规但未获席位候选，仅留作拦截依据、不进入 M4/M5 识别 |
+| `LOW_VOLTAGE_INQUIRY_NOT_HIGH_VOLTAGE_ENTRY` / `ALUMINUM_INQUIRY_OUT_OF_HIGH_VOLTAGE_COPPER_ENTRY` | 200 (回执 `INTERCEPTED`) | M8 | 询单本身分类为低压/铝芯，不进入高压铜芯改写选型入口 |
+| `PROCUREMENT_RECEIPT_NOT_FOUND` | 404 | M8 | 按 `receipt_id` / `inquiry_id` 查无回执 |
+| `PROCUREMENT_INQUIRY_INVALID` | 422 | M8 | 询单为空或候选/撤回载荷结构非法 |
+
+### 3.1 M8 回执幂等与分诊不变式
+
+1. **原入口不变式**：`route ∈ {HV_CU_FLAME_REWRITE, HV_CU_REWRITE}` 的回执必含 `routing.original_entry_invoked=true`、`selection_result.recognized_entry` 指向 `CableQueryPipeline.rewrite_and_rank`，且 `selection_result.rewrite_trace_id` 存在于 M7 哈希链；传给原入口的 `pool` 恰为 `triage.recognition_candidate_ids` 对应的 `SkuCandidate` 有序列表。
+2. **硬排除不变式**：任何 `voltage_class=LV` 或 `conductor_class=Al` 的候选其 `TriageDecision.role` 必为 `interception_only`、`participate_in_recognition=false`，且不出现在 `selection_result.ranked_matches` 中；回执 `interceptions` 必含对应原因码与中文说明。
+3. **分诊配额不变式**：`len(recognition_candidate_ids) ≤ recognition_quota`；其中 `near_wrong_substitute=true` 的识别候选数 `≤ max_near_wrong_recognition`；全量候选均有一条 `TriageDecision`；未入识别池的候选必在 `interceptions` 或决策中留有依据。
+4. **证明撤回不变式**：`as_of` 落在撤回窗口 `[effective_from, effective_to)` 内且询单要求该属性时，目标 SKU 必为 `interception_only` 且不得出现在 `ranked_matches`；窗口未生效时不拦截。
+5. **幂等签发不变式**：同一 `idempotency_key`（默认 `inquiry_id:evidence_digest`，无 `inquiry_id` 时为 `AUTO:evidence_digest`）重复提交返回同一 `receipt_id`，第二次响应 `reused=true`；`receipt_issuances` 中该询单仅一行，M7 中 `RECEIPT_ISSUED` 与 `QUERY_REWRITE` 事件均不重复追加；证据（询单文本/安规电流/候选全量属性/撤回台账/词典版本/分诊配置）任一变化即产生新 `receipt_id` 与新签发记录，原回执仍可按 id 回查。

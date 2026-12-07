@@ -1,0 +1,26 @@
+{
+  "registry": "cert_withdrawal_registry",
+  "note": "晚到的无卤/铠装证明撤回记录；半开生效窗口 [effective_from, effective_to)，as_of 时刻已生效即不得凭旧证明入选。",
+  "withdrawals": [
+    {
+      "withdrawal_id": "CW-LSZH-20261120-01",
+      "sku_id": "SKU-HV-WDZAN-YJY23-8.7-15-3X185+1X95",
+      "attribute": "halogen_free",
+      "effective_from": "2026-11-20T00:00:00Z",
+      "effective_to": null,
+      "reason": "检测机构撤回该型号低烟无卤型式试验证明（晚到撤回记录）",
+      "received_at": "2026-12-01T10:30:00Z",
+      "source": "cert_authority"
+    },
+    {
+      "withdrawal_id": "CW-ARMOR-20261125-01",
+      "sku_id": "SKU-HV-WDZA-YJV22-8.7-15-3X185+1X95",
+      "attribute": "armored",
+      "effective_from": "2026-11-25T00:00:00Z",
+      "effective_to": null,
+      "reason": "铠装钢带机械性能检测报告被撤回，铠装证明失效",
+      "received_at": "2026-12-02T14:05:00Z",
+      "source": "cert_authority"
+    }
+  ]
+}

@@ -29,5 +29,14 @@
     "ampacity_oversize_decay": 0.18,
     "exact_flame_bonus": 1.25,
     "upgrade_flame_bonus": 0.65
+  },
+  "procurement": {
+    "high_voltage_min_kv": 1.0,
+    "recognition_quota": 8,
+    "compliant_recognition_max": 5,
+    "max_near_wrong_recognition": 3,
+    "near_miss_relative_tol": 0.35,
+    "large_section_min_mm2": 95.0,
+    "enforce_hv_copper_rules": true
   }
 }

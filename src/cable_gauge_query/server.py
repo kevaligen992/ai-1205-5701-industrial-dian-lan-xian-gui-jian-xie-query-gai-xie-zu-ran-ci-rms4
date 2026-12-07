@@ -7,7 +7,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from .core.cable_store import CableGaugeError
 from .pipeline import CableQueryPipeline
@@ -27,6 +27,12 @@ ROUTE_DIRECTORY: tuple[dict[str, str], ...] = (
     {"method": "GET", "path": "/api/v1/cable/journal/traces", "module": "cable_trace_journal", "summary": "List hash-chained WAL trace records"},
     {"method": "POST", "path": "/api/v1/cable/journal/verify", "module": "cable_trace_journal", "summary": "Verify hash chain and cache lineage"},
     {"method": "POST", "path": "/api/v1/cable/query/rewrite", "module": "pipeline", "summary": "Execute full M1..M7 query rewrite and ranking"},
+    {"method": "POST", "path": "/api/v1/procurement/inquiries", "module": "procurement_receipt", "summary": "Submit procurement inquiry: triage candidates, route HV Cu FR via rewrite entry, issue idempotent receipt"},
+    {"method": "GET", "path": "/api/v1/procurement/receipts", "module": "procurement_receipt", "summary": "List procurement receipts (optional inquiry_id query)"},
+    {"method": "GET", "path": "/api/v1/procurement/receipts/{receipt_id}", "module": "procurement_receipt", "summary": "Fetch a persisted procurement receipt by id"},
+    {"method": "GET", "path": "/api/v1/procurement/inquiries/{inquiry_id}/receipt", "module": "procurement_receipt", "summary": "Fetch the latest receipt for an inquiry"},
+    {"method": "POST", "path": "/api/v1/procurement/cert-withdrawals", "module": "procurement_receipt", "summary": "Register LSZH/armor certificate withdrawal records"},
+    {"method": "GET", "path": "/api/v1/procurement/cert-withdrawals", "module": "procurement_receipt", "summary": "List certificate withdrawal records"},
 )
 
 
@@ -103,6 +109,41 @@ class CableRequestHandler(BaseHTTPRequestHandler):
                 if path == "/api/v1/cable/journal/traces":
                     traces = pipe.journal.list_traces()
                     self._send_json(200, {"traces": [t.to_dict() for t in traces]})
+                    return
+                if path == "/api/v1/procurement/receipts":
+                    qs = parse_qs(urlparse(self.path).query)
+                    inquiry_id = (qs.get("inquiry_id", [None]) or [None])[0]
+                    receipts = pipe.procurement.list_receipts(inquiry_id=inquiry_id)
+                    self._send_json(
+                        200,
+                        {
+                            "receipts": [r.to_dict() for r in receipts],
+                            "issuance_count": pipe.procurement.issuance_count(inquiry_id),
+                        },
+                    )
+                    return
+                if path == "/api/v1/procurement/inquiries":
+                    qs = parse_qs(urlparse(self.path).query)
+                    inquiry_id = (qs.get("inquiry_id", [None]) or [None])[0]
+                    receipts = pipe.procurement.list_receipts(inquiry_id=inquiry_id)
+                    self._send_json(
+                        200,
+                        {"inquiries": [r.to_dict() for r in receipts]},
+                    )
+                    return
+                if path.startswith("/api/v1/procurement/receipts/"):
+                    receipt_id = path.rsplit("/", 1)[-1]
+                    receipt = pipe.procurement.get_receipt(receipt_id)
+                    self._send_json(200, receipt.to_dict())
+                    return
+                if path.startswith("/api/v1/procurement/inquiries/") and path.endswith("/receipt"):
+                    inquiry_id = path[len("/api/v1/procurement/inquiries/") : -len("/receipt")]
+                    receipt = pipe.procurement.get_inquiry_receipt(inquiry_id)
+                    self._send_json(200, receipt.to_dict())
+                    return
+                if path == "/api/v1/procurement/cert-withdrawals":
+                    records = pipe.procurement.list_withdrawals()
+                    self._send_json(200, {"withdrawals": [w.to_dict() for w in records]})
                     return
                 self._send_json(404, {"error_code": "NOT_FOUND", "message": f"Unknown route: {path}"})
         except CableGaugeError as exc:
@@ -197,6 +238,34 @@ class CableRequestHandler(BaseHTTPRequestHandler):
                         query_id=body.get("query_id"),
                     )
                     self._send_json(200, res)
+                    return
+                if path in {
+                    "/api/v1/procurement/inquiries",
+                    "/api/v1/procurement/inquiry",
+                    "/api/v1/procurement/receipts",
+                }:
+                    receipt = pipe.procurement.submit(body)
+                    self._send_json(200, receipt.to_dict())
+                    return
+                if path == "/api/v1/procurement/cert-withdrawals":
+                    if isinstance(body.get("withdrawals"), list):
+                        records = body["withdrawals"]
+                    elif isinstance(body.get("records"), list):
+                        records = body["records"]
+                    elif body.get("withdrawal_id"):
+                        records = [body]
+                    else:
+                        raise CableGaugeError(
+                            "cert-withdrawals requires a withdrawal record or 'withdrawals' list"
+                        )
+                    all_records = pipe.procurement.register_withdrawals(records)
+                    self._send_json(
+                        200,
+                        {
+                            "registered": len(records),
+                            "withdrawals": [w.to_dict() for w in all_records],
+                        },
+                    )
                     return
                 self._send_json(404, {"error_code": "NOT_FOUND", "message": f"Unknown route: {path}"})
         except CableGaugeError as exc:
