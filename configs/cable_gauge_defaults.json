@@ -1,0 +1,33 @@
+{
+  "code_version": "cable-gauge-query/0.1.0",
+  "seed": 20261205,
+  "default_edition_id": "ed-2026-q4-v1",
+  "lexer": {
+    "awg_snap_tolerance": 0.12,
+    "iec60228_sections_mm2": [
+      0.5, 0.75, 1.0, 1.5, 2.5, 4.0, 6.0, 10.0, 16.0, 25.0,
+      35.0, 50.0, 70.0, 95.0, 120.0, 150.0, 185.0, 240.0, 300.0, 400.0
+    ]
+  },
+  "syngraph": {
+    "beam_width": 6,
+    "length_alpha": 0.65,
+    "ngram_block_size": 2,
+    "max_expansion_depth": 4
+  },
+  "gate": {
+    "calibration_temperature": 1.45,
+    "platt_slope": 1.12,
+    "platt_intercept": -0.18,
+    "min_calibrated_confidence": 0.52,
+    "ood_energy_threshold": 0.5,
+    "max_feature_distance": 4.2
+  },
+  "scorer": {
+    "rrf_k": 60,
+    "ampacity_deficit_penalty": 2.8,
+    "ampacity_oversize_decay": 0.18,
+    "exact_flame_bonus": 1.25,
+    "upgrade_flame_bonus": 0.65
+  }
+}

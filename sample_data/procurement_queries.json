@@ -1,0 +1,35 @@
+{
+  "batch_id": "proc-2026-12-05",
+  "queries": [
+    {
+      "query_id": "Q-001",
+      "raw_query": "低烟无卤 A级阻燃 YJV 4x25+1x16 0.6/1kV 铜芯",
+      "required_ampacity_a": 115.0,
+      "context": "subway_power_feeder"
+    },
+    {
+      "query_id": "Q-002",
+      "raw_query": "3xAWG2/0+2xAWG2 NH YJV22 铠装耐火电缆",
+      "required_ampacity_a": 210.0,
+      "context": "fire_pump_riser"
+    },
+    {
+      "query_id": "Q-003",
+      "raw_query": "ZR-YJV 3*16+1*10 B级阻燃 交联电力电缆",
+      "required_ampacity_a": 90.0,
+      "context": "plant_branch_circuit"
+    },
+    {
+      "query_id": "Q-004",
+      "raw_query": "AWG11 1x4mm2 LSZH C级阻燃 布电线",
+      "required_ampacity_a": 35.0,
+      "context": "lighting_conduit"
+    },
+    {
+      "query_id": "Q-005",
+      "raw_query": "矿物质绝缘 BTTZ 3x95+1x50 消防主干",
+      "required_ampacity_a": 295.0,
+      "context": "hospital_emergency"
+    }
+  ]
+}

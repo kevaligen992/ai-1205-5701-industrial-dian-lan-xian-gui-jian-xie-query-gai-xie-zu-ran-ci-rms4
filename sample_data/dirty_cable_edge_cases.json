@@ -1,0 +1,54 @@
+{
+  "suite": "dirty_cable_edge_cases",
+  "cases": [
+    {
+      "case_id": "EDGE-NFKC-OFFSET",
+      "trap_id": "",
+      "raw_query": "急采⚡ ３×１６＋１×１０mm²  AWG#４/０ ＺＡ－ＹＪＶ\u0301 0.6/1kV",
+      "required_ampacity_a": 92.0,
+      "note": "Full-width digits/letters, superscript mm2, combining acute accent, lightning emoji"
+    },
+    {
+      "case_id": "EDGE-DOWNGRADE-VV",
+      "trap_id": "",
+      "raw_query": "ZA-YJV 4x25+1x16 阻燃A级 必须铜芯",
+      "candidate_override": "SKU-VV-4X25+1X16",
+      "raw_logit_override": 4.6,
+      "required_ampacity_a": 115.0,
+      "note": "High BM25/raw-logit PVC non-flame candidate must trigger DowngradeBlockSlip"
+    },
+    {
+      "case_id": "EDGE-OOD-NOISE",
+      "trap_id": "",
+      "raw_query": "超导量子光缆 XYZ-9999 0.0001mm2 太空级防辐射",
+      "required_ampacity_a": 5.0,
+      "note": "Out-of-distribution spec must be rejected by calibrated OOD energy gate"
+    },
+    {
+      "case_id": "EDGE-EXTREME-LOGITS",
+      "trap_id": "",
+      "raw_query": "NH-YJV22 3x70+2x35 铠装耐火",
+      "extreme_logits": [500.0, 498.5, -500.0, 120.0, -450.0],
+      "required_ampacity_a": 200.0,
+      "note": "Extreme score logits ±500 must not overflow exp or produce NaN/Inf"
+    },
+    {
+      "case_id": "EDGE-SYNGRAPH-CYCLE",
+      "trap_id": "",
+      "raw_query": "WDZA-YJY 4x25+1x16",
+      "cyclic_rules": [
+        {"src": "WDZA", "dst": "LSZH-A", "weight": 0.9},
+        {"src": "LSZH-A", "dst": "ZA-LSZH", "weight": 0.9},
+        {"src": "ZA-LSZH", "dst": "WDZA", "weight": 0.9}
+      ],
+      "note": "Cyclic synonym dictionary must be rejected with explicit cycle path"
+    },
+    {
+      "case_id": "EDGE-BIO-REPEAT",
+      "trap_id": "",
+      "raw_query": "阻燃 阻燃 低烟无卤 阻燃 ZA YJV 3x50+1x25 22 铠装",
+      "required_ampacity_a": 175.0,
+      "note": "Repeated modifier tokens must not emit illegal BIO transitions or duplicate n-grams"
+    }
+  ]
+}

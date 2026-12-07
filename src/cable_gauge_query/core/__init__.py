@@ -1,0 +1,41 @@
+"""Core infrastructure primitives for cable_gauge_query."""
+
+from .cable_store import (
+    CableGaugeError,
+    CacheStaleError,
+    CalibrationError,
+    CycleDetectedError,
+    EditionOverlapError,
+    LexerError,
+    SafetyDowngradeError,
+    StaleVersionError,
+    WalDatabase,
+    atomic_read_json,
+    atomic_write_json,
+    compute_config_hash,
+    load_defaults_config,
+    locate_project_root,
+    resolve_state_dir,
+    seeded_rng,
+    utc_now_iso,
+)
+
+__all__ = [
+    "CableGaugeError",
+    "CacheStaleError",
+    "CalibrationError",
+    "CycleDetectedError",
+    "EditionOverlapError",
+    "LexerError",
+    "SafetyDowngradeError",
+    "StaleVersionError",
+    "WalDatabase",
+    "atomic_read_json",
+    "atomic_write_json",
+    "compute_config_hash",
+    "load_defaults_config",
+    "locate_project_root",
+    "resolve_state_dir",
+    "seeded_rng",
+    "utc_now_iso",
+]
